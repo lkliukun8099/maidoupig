@@ -62,14 +62,8 @@ CREATE TABLE IF NOT EXISTS mistake (
 );
 CREATE INDEX IF NOT EXISTS idx_mistake_status ON mistake(profile_id, status, deleted);
 CREATE INDEX IF NOT EXISTS idx_mistake_subject ON mistake(profile_id, subject_id, created_at DESC);
-CREATE VIRTUAL TABLE IF NOT EXISTS mistake_fts USING fts5(ocr_text, content='mistake', content_rowid='id');
-CREATE TRIGGER IF NOT EXISTS mistake_ai AFTER INSERT ON mistake BEGIN
-  INSERT INTO mistake_fts(rowid, ocr_text) VALUES (new.id, coalesce(new.ocr_text,'')); END;
-CREATE TRIGGER IF NOT EXISTS mistake_ad AFTER DELETE ON mistake BEGIN
-  INSERT INTO mistake_fts(mistake_fts, rowid, ocr_text) VALUES('delete', old.id, coalesce(old.ocr_text,'')); END;
-CREATE TRIGGER IF NOT EXISTS mistake_au AFTER UPDATE ON mistake BEGIN
-  INSERT INTO mistake_fts(mistake_fts, rowid, ocr_text) VALUES('delete', old.id, coalesce(old.ocr_text,''));
-  INSERT INTO mistake_fts(rowid, ocr_text) VALUES (new.id, coalesce(new.ocr_text,'')); END;
+-- FTS5 全文检索（mistake_fts 表与三个同步触发器）已拆至 schema-fts.sql，
+-- 由迁移器探测 sqlite_compileoption_used('ENABLE_FTS5') 后按需执行（无 FTS5 时 DAO 全量 LIKE 回退）。
 
 CREATE TABLE IF NOT EXISTS tag (id INTEGER PRIMARY KEY, profile_id INTEGER NOT NULL,
                   name TEXT NOT NULL, color TEXT, UNIQUE(profile_id, name));

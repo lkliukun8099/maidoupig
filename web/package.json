@@ -15,7 +15,6 @@
   },
   "dependencies": {
     "express": "^4.21.2",
-    "better-sqlite3": "^11.10.0",
     "multer": "^2.0.1",
     "archiver": "^7.0.1",
     "react": "^18.3.1",
@@ -32,6 +31,9 @@
     "react-katex": "^3.0.1",
     "@techstark/opencv-js": "^4.9.0-release.3",
     "dayjs": "^1.11.13"
+  },
+  "optionalDependencies": {
+    "better-sqlite3": "^11.10.0"
   },
   "devDependencies": {
     "vite": "^5.4.0",

@@ -68,11 +68,11 @@ export function createApp(dataDir) {
   app.disable("x-powered-by");
   app.use(express.json({ limit: "2mb" }));
 
-  // ---- 探活（向导未完成也可用） ----
+  // ---- 探活（向导未完成也可用；透出 DB 驱动名便于部署验证） ----
   app.get("/api/health", (req, res) => {
     res.json({
       code: 0,
-      data: { ok: true, version: "1.0.0", onboardingDone: onboarding.isDone() },
+      data: { ok: true, version: "1.0.0", onboardingDone: onboarding.isDone(), dbDriver: db.driver },
     });
   });
 

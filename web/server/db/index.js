@@ -1,12 +1,12 @@
 /**
- * 数据库连接管理（better-sqlite3 同步 API + WAL + 单写连接，架构 §2.1/§9-9）。
- * 注意：better-sqlite3 为原生模块，运行时依赖 CI/沙箱环境验证；
- * 单测中对本层做接口隔离（注入内存 mock）。
+ * 数据库连接管理（双驱动：better-sqlite3 优先，失败回退 Node 内置 node:sqlite，架构 §2.1/§9-9）。
+ * 发布沙箱（npm install scripts 被禁用、外部 registry 不可达）下 better-sqlite3 原生绑定
+ * 不可用，自动降级后 DAO 零改动（适配层见 driver.js）。
  */
-import Database from "better-sqlite3";
 import path from "node:path";
 import fs from "node:fs";
 import { migrate } from "./migrate.js";
+import { createDatabase } from "./driver.js";
 import { AppError } from "../errors.js";
 
 /** snake_case 键 → camelCase（DAO 层统一转换，架构 §9-2） */
@@ -37,19 +37,23 @@ export class Db {
   /** @param {string} dataDir 数据文件夹 */
   constructor(dataDir) {
     this.dataDir = dataDir;
-    /** @type {import('better-sqlite3').Database | null} */
+    /** @type {object | null} better-sqlite3 Database 或 BuiltinDatabase 适配器 */
     this.conn = null;
+    /** 当前驱动名（better-sqlite3 | node:sqlite），健康检查透出 */
+    this.driver = "unknown";
   }
 
   get dbPath() {
     return path.join(this.dataDir, "maiduo.sqlite");
   }
 
-  /** 打开/创建数据库并跑迁移 */
+  /** 打开/创建数据库并跑迁移（驱动自动探测：better-sqlite3 → node:sqlite） */
   open() {
     fs.mkdirSync(this.dataDir, { recursive: true });
     try {
-      this.conn = new Database(this.dbPath);
+      const { conn, driver } = createDatabase(this.dbPath);
+      this.conn = conn;
+      this.driver = driver;
       this.conn.pragma("journal_mode = WAL");
       this.conn.pragma("foreign_keys = ON");
       this.conn.pragma("busy_timeout = 3000");

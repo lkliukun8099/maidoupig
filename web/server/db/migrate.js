@@ -10,10 +10,22 @@ import { AppError } from "../errors.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const SCHEMA_VERSION = 1;
 
-/** v1：执行 schema.sql + 写入学科种子 */
+/** 探测当前 SQLite 运行时是否编译了 FTS5 */
+function fts5Available(db) {
+  try {
+    return Boolean(db.prepare("SELECT sqlite_compileoption_used('ENABLE_FTS5') AS x").get()?.x);
+  } catch {
+    return false;
+  }
+}
+
+/** v1：执行 schema.sql + FTS5 扩展（探测降级）+ 写入学科种子 */
 function upV1(db) {
   const sql = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf-8");
   db.exec(sql);
+  if (fts5Available(db)) {
+    db.exec(fs.readFileSync(path.join(__dirname, "schema-fts.sql"), "utf-8"));
+  }
   const insert = db.prepare("INSERT OR IGNORE INTO subject(id, code, name) VALUES (?, ?, ?)");
   insert.run(1, "math", "数学");
   insert.run(2, "physics", "物理");
