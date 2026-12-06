@@ -22,3 +22,6 @@ dist-installer/
 # 在线系统运行时数据与构建产物
 web/data/
 web/dist/
+
+# lockfile 由部署环境生成（本机 npm 写不出完整 integrity，见 QA 记录）
+web/package-lock.json
