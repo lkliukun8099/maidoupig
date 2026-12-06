@@ -1,0 +1,138 @@
+classDiagram
+    class ConfigStore {
+        +string dataDir
+        +load()
+        +save()
+        +getProviders() Provider[]
+        +getMasked() Object
+        +verifyAdminPassword(pw) bool
+    }
+    class Db {
+        +open(dataDir)
+        +reopen(dataDir)
+        +migrate()
+        +transaction(fn)
+    }
+    class MistakeDao {
+        +create(dto) Mistake
+        +list(query) Page
+        +get(id) MistakeDetail
+        +update(id, dto, version)
+        +searchFts(profileId, q) number[]
+    }
+    class AttributionDao {
+        +insert(NewAttribution) Attribution
+        +activeForMistake(mistakeId) Attribution
+        +supersede(oldId, newId)
+    }
+    class VariantDao
+    class ReviewDao {
+        +intervals(profileId) number[]
+        +upsertPlan(profileId, type, id, stage, due) number
+        +dueToday(profileId) ReviewPlan[]
+        +markDone(planId)
+    }
+    class MasteryDao {
+        +get(profileId, kgNodeId) Mastery
+        +upsertScore(profileId, kgNodeId, score, correct)
+        +recordHistory(profileId, kgNodeId, score)
+    }
+    class KgDao {
+        +tree(subjectId) KgTree
+        +getByCode(subjectId, code) KgNode
+    }
+    class RuleEngine {
+        +evaluate(stem, answer) RuleHit
+        +variantsFor(ruleId, question) VariantDraft[]
+        +numericVariants(question, count) VariantDraft[]
+    }
+    class AttributionEngine {
+        +analyze(mistakeId, mode) Attribution
+        -analyzeRule(mistake) Attribution
+        -analyzeLlm(mistake) Attribution
+    }
+    class VisionOcr {
+        +recognize(imagePath, preset) OcrResult
+        -parseJsonLoose(text) Object
+    }
+    class VariantGenerator {
+        +generate(mistakeId, count, emit)
+        -generateLlm(mistake, emit)
+        -generateFallback(mistake, emit)
+    }
+    class ValidatePipeline {
+        +validate(draft) ValidateReport
+        -gateRule(draft) GateResult
+        -gateLlm(draft) GateResult
+    }
+    class MasteryService {
+        +updateAfterAttempt(profileId, kgNodeId, isCorrect) number
+    }
+    class ReviewScheduler {
+        +schedule(profileId, targetType, targetId) number
+        +complete(planId, isCorrect) ReviewOutcome
+        +today(profileId) ReviewItem[]
+    }
+    class Gateway {
+        +chat(taskType, req, sink) ChatResponse
+        +chatVision(taskType, req) ChatResponse
+        -route(taskType) Chain
+        -breakerMap Map
+        -meter Meter
+    }
+    class OpenAiCompatAdapter {
+        +chatOnce(req) ChatResponse
+        +chatStream(req, sink)
+        +estimateTokens(text) number
+    }
+    class CircuitBreaker {
+        +state CircuitState
+        +allow() bool
+        +onSuccess()
+        +onFailure()
+    }
+    class Meter {
+        +record(entry)
+    }
+    class BackupService {
+        +maybeRunDaily()
+        +runNow() string
+        +list() BackupInfo[]
+    }
+    class Exporter {
+        +fullZip(res)
+        +mistakesCsv(profileId) string
+    }
+    class OnboardingService {
+        +status() Object
+        +initDataDir(path) Object
+        +complete(dto) Profile
+    }
+
+    AttributionEngine --> RuleEngine
+    AttributionEngine --> Gateway
+    VariantGenerator --> Gateway
+    VariantGenerator --> ValidatePipeline
+    VariantGenerator --> RuleEngine
+    ValidatePipeline --> Gateway
+    VisionOcr --> Gateway
+    Gateway --> OpenAiCompatAdapter
+    Gateway --> CircuitBreaker
+    Gateway --> Meter
+    Gateway --> ConfigStore
+    AttributionEngine --> AttributionDao
+    AttributionEngine --> MistakeDao
+    AttributionEngine --> KgDao
+    VariantGenerator --> VariantDao
+    ReviewScheduler --> ReviewDao
+    ReviewScheduler --> MasteryService
+    MasteryService --> MasteryDao
+    MistakeDao --> Db
+    AttributionDao --> Db
+    VariantDao --> Db
+    ReviewDao --> Db
+    MasteryDao --> Db
+    KgDao --> Db
+    BackupService --> Db
+    OnboardingService --> Db
+    OnboardingService --> ConfigStore

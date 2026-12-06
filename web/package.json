@@ -1,0 +1,51 @@
+{
+  "name": "maiduo-web",
+  "private": true,
+  "version": "1.0.0",
+  "description": "麦兜错题软件 Web 在线版：单端口 Express + SQLite + React SPA",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:server": "node server/index.js",
+    "build": "tsc --noEmit && vite build",
+    "start": "node server/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/engines.test.js",
+    "test:vitest": "vitest run"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "better-sqlite3": "^11.10.0",
+    "multer": "^2.0.1",
+    "archiver": "^7.0.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.26.0",
+    "@mui/material": "^5.16.0",
+    "@mui/icons-material": "^5.16.0",
+    "@emotion/react": "^11.13.0",
+    "@emotion/styled": "^11.13.0",
+    "tailwindcss": "^3.4.10",
+    "zustand": "^4.5.5",
+    "echarts": "^5.5.1",
+    "katex": "^0.16.11",
+    "react-katex": "^3.0.1",
+    "@techstark/opencv-js": "^4.9.0-release.3",
+    "dayjs": "^1.11.13"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "typescript": "^5.5.4",
+    "vitest": "^2.1.0",
+    "postcss": "^8.4.41",
+    "autoprefixer": "^10.4.20",
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "@types/katex": "^0.16.7",
+    "@types/express": "^4.17.21",
+    "@types/multer": "^1.4.12",
+    "@types/better-sqlite3": "^7.6.11",
+    "@types/node": "^22.5.0"
+  }
+}

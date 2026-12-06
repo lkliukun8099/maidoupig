@@ -1,0 +1,52 @@
+/* Tailwind 入口 + 全局样式（复用桌面版，Web 端放开文本选择） */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* 移动端安全区适配（底部导航） */
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0);
+}
+
+/* KaTeX 渲染容器横向滚动（长公式） */
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 0;
+}
+
+/* 报告页图表容器：桌面优先，移动端横向滚动（W-N03） */
+.chart-scroll {
+  min-width: 640px;
+}
+@media (max-width: 900px) {
+  .chart-scroll-wrap {
+    overflow-x: auto;
+  }
+}
+
+/* 滚动条美化 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.4);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}

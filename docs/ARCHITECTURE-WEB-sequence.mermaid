@@ -1,0 +1,123 @@
+%% B.1 首次启动向导 → 数据文件夹初始化
+sequenceDiagram
+    participant U as 用户(首次访问)
+    participant FE as 前端 App/OnboardingWizard
+    participant API as Express 路由
+    participant OB as OnboardingService
+    participant DB as Db+migrate
+    participant CFG as ConfigStore
+
+    U->>FE: 打开分享链接
+    FE->>API: GET /api/health
+    API-->>FE: {onboardingDone:false}
+    FE->>FE: 强制进入 /welcome 五步向导
+    FE->>API: POST /api/onboarding/init-data-dir {path}
+    API->>OB: initDataDir(path)
+    OB->>DB: 目录不存在则创建；open+migrate(schema v1)
+    OB->>CFG: 写入 dataDir（600 权限）
+    OB-->>FE: {dataDir, created}
+    FE->>FE: ③ 填写首个 profile ④ 可选 LLM Key(可测试连通性/可跳过)
+    FE->>API: POST /api/onboarding/complete {profileName, llm?, adminPassword?}
+    API->>OB: complete(dto)
+    OB->>DB: 事务 INSERT profile + 导入 kg 种子
+    OB->>CFG: 写 providers/routePolicies/scrypt口令 + onboarding_done
+    OB-->>FE: {profile}
+    FE->>FE: 进入今日面板 /
+
+%% B.2 录入 → 视觉 OCR → 归因（含无 Key 降级）
+sequenceDiagram
+    participant FE as 前端 NewMistakePage
+    participant CV as OpenCV.js Worker
+    participant API as routes/mistakes+ocr+attribution
+    participant OCR as VisionOcr
+    participant GW as Gateway
+    participant V as GLM-4V/Qwen-VL
+    participant AT as AttributionEngine
+    participant RE as RuleEngine
+    participant DB as SQLite
+
+    FE->>CV: 拍照/相册图 → 边缘检测+校正+圈选
+    CV-->>FE: 处理后图片
+    FE->>API: POST /api/mistakes (multipart, ≤10MB)
+    API->>DB: 落盘 uploads/ + INSERT mistake(pending_analysis)
+    API-->>FE: Mistake{id}
+    FE->>API: POST /api/ocr/run {mistakeId}
+    alt 已配置视觉 Key
+        API->>OCR: recognize(image, preset)
+        OCR->>GW: chatVision(task=ocr_vision)
+        GW->>V: OpenAI 兼容多模态请求(忽略手写痕迹, 输出JSON)
+        V-->>GW: {text, latex, confidence}
+        GW-->>OCR: 结果 + call_log 计量
+        OCR->>DB: UPDATE ocr_text/latex + INSERT ocr_job
+    else 无 Key (4003)
+        API-->>FE: {code:4003} → 引导切换手动录入 Tab
+    end
+    FE->>API: POST /api/attribution/run {mistakeId, mode:auto}
+    API->>AT: analyze()
+    AT->>RE: evaluate(stem, answer) 规则先行
+    alt 规则命中且置信足够
+        RE-->>AT: RuleHit(causeLabel, kgCode)
+    else 未命中且有文本 Key
+        AT->>GW: LLM 深判(脱敏题干) → 失败自动降级规则兜底
+        GW-->>AT: 归因 JSON / degraded
+    end
+    AT->>DB: INSERT attribution(origin=rule/llm) + 三级节点定位 + status=analyzed
+    API-->>FE: Attribution(含 kgPath, degraded 标记)
+
+%% B.3 变式生成（SSE 流式）→ 作答 → 掌握度/排程闭环
+sequenceDiagram
+    participant FE as 前端 TrainPage(fetchSSE)
+    participant API as routes/variants
+    participant VG as VariantGenerator
+    participant GW as Gateway
+    participant VP as ValidatePipeline
+    participant MS as MasteryService
+    participant RS as ReviewScheduler
+    participant DB as SQLite
+
+    FE->>API: POST /api/variants/generate {mistakeId, count:2} (SSE)
+    API->>VG: generate(mistakeId, 2, emit)
+    alt 有文本 Key
+        VG->>GW: LLM 生成(同构+递进, 含答案解析)
+        GW-->>VG: 流式草稿 → emit chunk 事件
+        loop 每道草稿(重试≤2)
+            VG->>VP: validate(draft) 闸1规则 + 闸2 LLM自校验(symbolic=skipped)
+            alt 通过
+                VP->>DB: INSERT variant(passed)
+            else 仍失败
+                VP->>DB: INSERT variant(manual_review)
+            end
+            VG-->>FE: event: variant
+        end
+    else 无 Key
+        VG->>VG: 规则自带 variants() / numericVariants() 数值扰动
+        VG->>DB: INSERT variant(variant_type=numeric)
+        VG-->>FE: event: variant (degraded)
+    end
+    VG-->>FE: event: done {usage, degraded}
+    FE->>API: POST /api/variants/:id/attempts {answer}
+    API->>DB: INSERT attempt + 判分
+    API->>MS: updateAfterAttempt(EMA α=0.3, 先验0.5) → mastery_history 快照
+    API->>RS: schedule(1/3/7/15/30)
+    API-->>FE: {isCorrect, feedback, masteryDelta}
+
+%% B.4 打开时懒计算到期复习（D-4，无定时器）
+sequenceDiagram
+    participant FE as 前端 HomePage
+    participant API as routes/review
+    participant RS as ReviewScheduler
+    participant DB as SQLite
+
+    FE->>API: GET /api/review/today?profileId=
+    API->>RS: today(profileId)
+    RS->>DB: SELECT … WHERE status='pending' AND next_due_at <= datetime('now')
+    DB-->>RS: 到期计划(含逾期天数)
+    RS-->>FE: {items, dueCount} → 顶部卡片 + 角标
+    FE->>API: POST /api/review/:planId/complete {isCorrect}
+    API->>RS: complete()
+    alt 答对
+        RS->>DB: markDone + 排下一段(stage+1, due=now+intervals[stage+1])
+    else 答错
+        RS->>DB: markDone + 重置 stage=0(due=明天)
+    end
+    RS-->>FE: {hasNext, nextPlan, stage}
