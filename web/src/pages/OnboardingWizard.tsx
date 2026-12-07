@@ -32,7 +32,7 @@ export default function OnboardingWizard(): React.JSX.Element {
   const [dataDirInfo, setDataDirInfo] = useState<{ created: boolean; reused: boolean; profileCount: number } | null>(null);
   const [profileName, setProfileName] = useState("");
   const [avatar, setAvatar] = useState("🐷");
-  const [llm, setLlm] = useState<LlmFormValue>({ preset: "deepseek", baseUrl: "", model: "", apiKey: "" });
+  const [llm, setLlm] = useState<LlmFormValue>({ preset: "doubao", baseUrl: "", model: "", apiKey: "" });
   const [adminPassword, setAdminPassword] = useState("");
 
   // 预拉默认数据目录与预设（onboarding 阶段 API 白名单内）

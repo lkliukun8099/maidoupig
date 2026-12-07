@@ -3,6 +3,7 @@
  */
 
 export const TEXT_PRESETS = [
+  { id: "doubao", name: "豆包（火山方舟）", kind: "text", baseUrl: "https://ark.cn-beijing.volces.com/api/v3", model: "doubao-seed-1-6-250615" },
   { id: "deepseek", name: "DeepSeek", kind: "text", baseUrl: "https://api.deepseek.com", model: "deepseek-chat" },
   { id: "glm", name: "智谱 GLM", kind: "text", baseUrl: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4-flash" },
   { id: "kimi", name: "Kimi（月之暗面）", kind: "text", baseUrl: "https://api.moonshot.cn/v1", model: "moonshot-v1-8k" },
@@ -10,23 +11,25 @@ export const TEXT_PRESETS = [
 ];
 
 export const VISION_PRESETS = [
+  { id: "doubao-vision", name: "豆包视觉（火山方舟）", kind: "vision", baseUrl: "https://ark.cn-beijing.volces.com/api/v3", model: "doubao-seed-1-6-250615" },
   { id: "glm-4v", name: "GLM-4V（智谱）", kind: "vision", baseUrl: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4v-flash" },
   { id: "qwen-vl", name: "Qwen-VL（阿里百炼）", kind: "vision", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen-vl-max" },
 ];
 
 export const PRESETS = [...TEXT_PRESETS, ...VISION_PRESETS];
 
-/** 默认路由策略：任务类型 → primary + 单级 fallbacks */
+/** 默认路由策略：任务类型 → primary + 单级 fallbacks（全部默认接豆包，fallback 留空可在设置页自行追加） */
 export const DEFAULT_ROUTE_POLICIES = {
-  attribution: { primary: "deepseek", fallbacks: [], timeoutMs: 45000 },
-  variant_gen: { primary: "deepseek", fallbacks: [], timeoutMs: 90000 },
-  variant_check: { primary: "deepseek", fallbacks: [], timeoutMs: 30000 },
-  ask: { primary: "deepseek", fallbacks: [], timeoutMs: 60000 },
-  ocr_vision: { primary: "glm-4v", fallbacks: ["qwen-vl"], timeoutMs: 45000 },
+  attribution: { primary: "doubao", fallbacks: [], timeoutMs: 45000 },
+  variant_gen: { primary: "doubao", fallbacks: [], timeoutMs: 90000 },
+  variant_check: { primary: "doubao", fallbacks: [], timeoutMs: 30000 },
+  ask: { primary: "doubao", fallbacks: [], timeoutMs: 60000 },
+  ocr_vision: { primary: "doubao-vision", fallbacks: [], timeoutMs: 45000 },
 };
 
 /** 估算价格（元 / 1M tokens，粗估用于成本展示，非账单依据） */
 export const MODEL_PRICES = {
+  "doubao-seed-1-6-250615": { in: 0.8, out: 8 },
   "deepseek-chat": { in: 1, out: 2 },
   "glm-4-flash": { in: 0.1, out: 0.1 },
   "glm-4v-flash": { in: 0.5, out: 0.5 },

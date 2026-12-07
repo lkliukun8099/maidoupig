@@ -97,7 +97,7 @@ export default function VisionPresetForm({
         fullWidth
         value={value.model}
         onChange={(e) => onChange({ ...value, model: e.target.value })}
-        placeholder="deepseek-chat"
+        placeholder="doubao-seed-1-6-250615"
       />
       <TextField
         size="small"

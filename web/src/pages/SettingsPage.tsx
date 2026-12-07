@@ -36,7 +36,7 @@ export default function SettingsPage(): React.JSX.Element {
   } = useSettingsStore();
 
   const [unlockOpen, setUnlockOpen] = useState(false);
-  const [llmForm, setLlmForm] = useState<LlmFormValue>({ preset: "deepseek", baseUrl: "", model: "", apiKey: "" });
+  const [llmForm, setLlmForm] = useState<LlmFormValue>({ preset: "doubao", baseUrl: "", model: "", apiKey: "" });
   const [visionForm, setVisionForm] = useState<LlmFormValue>({ preset: "glm-4v", baseUrl: "", model: "", apiKey: "" });
   const [intervalsText, setIntervalsText] = useState("1,3,7,15,30");
   const [newProfileName, setNewProfileName] = useState("");
@@ -146,8 +146,8 @@ export default function SettingsPage(): React.JSX.Element {
       <Paper sx={{ p: 2, mb: 2 }}>
         <Typography variant="subtitle2" sx={{ mb: 1.5 }}>
           文本模型（归因 / 变式 / 问一问）
-          {maskedProvider("deepseek")?.hasKey && (
-            <Chip size="small" sx={{ ml: 1 }} label={`已配置 ${maskedProvider("deepseek")?.apiKeyMasked}`} />
+          {maskedProvider("doubao")?.hasKey && (
+            <Chip size="small" sx={{ ml: 1 }} label={`已配置 ${maskedProvider("doubao")?.apiKeyMasked}`} />
           )}
         </Typography>
         <VisionPresetForm presets={presets} kind="text" value={llmForm} onChange={setLlmForm} />
