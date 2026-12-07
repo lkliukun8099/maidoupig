@@ -95,6 +95,17 @@ export default function OnboardingWizard(): React.JSX.Element {
         {/* ① 欢迎 */}
         {step === 0 && (
           <Stack spacing={2}>
+            <Box
+              component="img"
+              src="/images/cover.png"
+              alt="猪妈妈辅导猪儿子学习"
+              sx={{
+                width: "100%",
+                borderRadius: 2,
+                boxShadow: 2,
+                display: "block",
+              }}
+            />
             <Typography variant="body1" sx={{ lineHeight: 1.9 }}>
               拍照录入错题 → AI / 规则引擎找错因 → 生成变式训练 → 艾宾浩斯复习闭环。
               所有数据保存在你自己的数据文件夹中，随时可一键导出。
