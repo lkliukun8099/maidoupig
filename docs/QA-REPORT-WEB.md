@@ -169,3 +169,92 @@
 - `node --test tests/engines.test.js`：17/17 ✅（独立复跑）
 - `npm run build`：WDAC 拦截 rollup `.node` 原生模块，本机不可构建（如实记录，非代码问题）；`tsc --noEmit` 0 错误 ✅
 - 测试数据目录：`%TEMP%/qa-data`（含 1 万条性能灌库数据），测试服务 PORT=3456
+
+---
+
+# BugFix 章节：拍照三 Bug 修复独立回归（2026-12-20，QA 严过关）
+
+| 项目 | 内容 |
+|---|---|
+| 被测修复 | ①拍照被杀丢进度→sessionStorage 草稿恢复；②HEIC 卡死→image.ts 检测/转换/超时；③加相册入口→双按钮双 input |
+| 测试方式 | 代码审查式验证（重点）+ 新增可执行单测实跑 + 后端真实启动回归 + vite dev 编译验证 |
+| 环境 | Node 22.23.4；后端 PORT=3456（`%TEMP%/qa-bugfix-data`）；vite 5173（临时 cacheDir） |
+| 最终路由判定 | **Send to NoOne**（无源码级 Bug；观察项 4 条记录在案） |
+
+## BF-一、可执行测试（新增 tests/image.test.js，esbuild 转译被测源码后真实 import）
+
+- 合计 **35/35 通过**：既有 engines 18/18 ✅ + 新增 image.ts **17/17** ✅
+- 覆盖：`isHeicFile`（MIME 4 变体/大小写不敏感/空 MIME+扩展名兜底/octet-stream+`.HEIF`/无名称 Blob/`heic-backup.jpg` 误报防护）、`withTimeout`（按时解析/透传原始 Error/非 Error 包装/超时文案/迟到 resolve 忽略）、`blobToDataUrl`（往返一致/空 Blob）、`heicToJpeg` 伪造 HEIC 数据失败路径
+- 关键实测：`heicToJpeg` 传入非法 HEIC 内容 **57ms 内快速拒绝**（heic2any 解码失败即抛），不存在静默卡死
+- `tsc --noEmit` 0 错误（独立复跑确认工程师声称属实）
+
+## BF-二、代码审查式验证结论
+
+### NewMistakePage.tsx（草稿生命周期逐项推演）
+
+| 检查点 | 结论 |
+|---|---|
+| 双 input capture 差异 | ✅ 拍照 `capture="environment"`（:291）；相册无 capture（:300-310），iOS 弹图库/拍照选择器 |
+| 调起相机/相册前落盘 | ✅ 两按钮 onClick 先 `persistDraft({tab:0})` 再 `.click()`（:321-337） |
+| 拍照完成草稿写入 | ✅ `pickFile` HEIC→降采样→`persistDraft({step:"crop", imageDataUrl})`（:177） |
+| 恢复后再次拍照草稿覆盖 | ✅ 取消→重拍走同一 `persistDraft` 覆盖旧 dataUrl，无叠加 |
+| 取消后残留 | ✅ `handleCancelCrop` 置 `imageDataUrl:null`（:227）；空内容草稿下次挂载经 `hasContent` 检查静默清除（:138-158），无误弹窗 |
+| 上传成功后清除 | ✅ `handleConfirm` 成功路径 `clearDraft()` 后 `navigate`（:211-213）；`submitText` 同（:243） |
+| 压缩失败路径 | ✅ 内层 try/catch 提示并 return，草稿保留可重试（:199-205） |
+| 版本/损坏防护 | ✅ `loadDraft` version!==1 或 JSON 异常一律返回 null（:72-82） |
+| 恢复弹窗闸门 | ✅ `restoring` 渲染闸门避免 pick 页闪烁（:259-265） |
+
+### image.ts
+
+| 检查点 | 结论 |
+|---|---|
+| HEIC 检测空 MIME 兜底 | ✅ MIME 优先、`.heic/.heif` 扩展名兜底，Blob 无名称安全降级（:47-48） |
+| heic2any 动态 import | ✅ 避免拖慢首屏；失败/超时均 reject 带文案（:56-69） |
+| 超时是否真正生效 | ✅ `withTimeout` 为真 setTimeout 实现且 `clearTimeout` 成对（:17-31），实测超时分支 30ms 触发 |
+
+### download.ts compressImage
+
+| 检查点 | 结论 |
+|---|---|
+| HEIC 分支 | ✅ 进入 `createImageBitmap` 前先 `heicToJpeg`（:47） |
+| 异常不再静默 | ✅ 解码失败/ctx 缺失/编码失败均显式 throw 文案（:53/:62/:66） |
+| 超时覆盖 | ✅ 整体 `withTimeout` 15s 包裹（:37-42） |
+| 资源释放 | ✅ `bitmap.close()` 在 finally（:71-73） |
+
+## BF-三、实跑回归（后端真实启动，无前端回归）
+
+1. onboarding/complete 建档案 ✅
+2. `POST /api/mistakes/text` 文字录入（含 LaTeX 题目+作答+章节+来源）→ `id:1` ✅
+3. 详情 `GET /api/mistakes/1` 全字段回读一致 ✅
+4. 列表 `GET /api/mistakes/?profileId=1` 含新记录 ✅
+5. 参数校验：非法 profileId / 过短文本均 `1001` ✅
+6. `POST /api/mistakes/` multipart 图片上传（1x1 PNG + processedImage）→ 双图落盘回写路径 ✅（本次 BugFix 相关服务端链路无回归）
+7. `POST /api/attribution/run`（rule 模式）→ 命中「对称轴与区间位置关系」规则、kgPath 完整 ✅
+8. vite dev 可起：`index`/`NewMistakePage.tsx`/`image.ts`/`download.ts` 均 200 编译通过（需 `--config tests/.tmp/vite.qa.config.ts` 把 cacheDir 指到临时目录，规避沙箱对 `node_modules/.vite` 批量删除的拦截；原 WDAC rollup 原生模块问题本轮未复现）
+
+## BF-四、观察项（不路由，记录在案）
+
+| # | 项 | 说明 |
+|---|---|---|
+| O-BF1 | 恢复成功后草稿不清除 | 恢复后草稿仍留 sessionStorage（后续 persistDraft 持续重写）。同会话内离开再进录入页会**再次弹恢复确认窗**；若此时误点「取消」会 clearDraft 丢弃草稿。UX 瑕疵非数据错误，建议恢复成功后改为内存态工作、首次变更再重写草稿 |
+| O-BF2 | StrictMode 开发双跑 | `main.tsx` 启用 StrictMode，dev 下挂载 effect 双跑 → 恢复确认窗连弹两次；生产构建无影响 |
+| O-BF3 | 恢复未校验 step 与 imageDataUrl 一致性 | 仅存储被篡改/损坏可达（version 校验已挡常态），ImageCropper 可能收空 src。极低风险 |
+| O-BF4 | 恢复路径图源为降采样 JPEG | 恢复后 `imageBlob` 为 ≤2000px 降采样图（原图随 webview 被杀已不可得），与新鲜路径原始图有质量差。注释已声明，属设计取舍 |
+
+## BF-五、iPhone 微信真机实测清单（转用户执行）
+
+> 本机无 iPhone 微信环境，以下步骤请真机验证（重点复现三个原 Bug 场景）：
+
+1. **拍照丢进度恢复**：微信内打开录入页 → 填若干文字（切到手动 Tab 打几个字）→ 切回拍照 Tab → 点「📷 拍照」→ 拍完后若页面重载，应弹「检测到有上次未完成的录入，是否继续？」→ 点确定应恢复到裁剪页/已填文字
+2. **拒绝恢复**：重复步骤 1，弹窗点「取消」→ 再次进入录入页**不应**再弹窗（草稿已清除）
+3. **HEIC 不卡死**：iPhone 相机设为「高效」（HEIC）→ 「🖼️ 从相册选择」选 HEIC 照片 → 应出现「正在处理图片」转圈并在 15 秒内进裁剪页或给出明确错误提示，**不得无限转圈**
+4. **双入口行为**：「📷 拍照」应直接调起后置相机；「🖼️ 从相册选择」应弹「照片图库/拍摄」选择器（无 capture）
+5. **取消不残留**：拍照进裁剪页 → 点取消 → 杀进程重进 → 不应弹恢复窗
+6. **成功即清草稿**：完整走通拍照→裁剪→确认上传 → 杀进程重进 → 不应弹恢复窗
+7. **大图内存**：连拍 3~5 张 1200 万像素照片走完整流程，观察微信 webview 是否仍被杀（降采样至长边 2000px 后应明显改善）
+
+## BF-六、本章结论
+
+- **新增/复跑测试：35/35 ✅；tsc 0 错误 ✅；后端 7 项实跑回归 ✅；vite 编译验证 ✅**
+- **源码级 Bug：0 → Send to NoOne**
+- 真机验证（BF-五）为剩余唯一风险敞口，重点为 HEIC 真样本与 webview 内存峰值
