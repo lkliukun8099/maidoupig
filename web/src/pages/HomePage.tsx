@@ -23,6 +23,8 @@ import type { HeatCell, ReviewToday } from "../types";
 export default function HomePage(): React.JSX.Element {
   const navigate = useNavigate();
   const profileId = useAppStore((s) => s.currentProfileId);
+  const profileName =
+    useAppStore((s) => s.profiles.find((p) => p.id === s.currentProfileId)?.name) ?? "麦兜";
   const [loading, setLoading] = useState(true);
   const [today, setToday] = useState<ReviewToday | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
@@ -64,6 +66,31 @@ export default function HomePage(): React.JSX.Element {
 
   return (
     <Box>
+      {/* 欢迎横幅：猪妈妈辅导猪儿子插画封面 */}
+      <Box
+        sx={{
+          position: "relative",
+          borderRadius: 3,
+          overflow: "hidden",
+          mb: 2.5,
+          height: { xs: 150, sm: 200 },
+          backgroundImage: `linear-gradient(90deg, rgba(30,20,10,0.62) 0%, rgba(30,20,10,0.25) 55%, rgba(30,20,10,0.05) 100%), url(/images/cover.png)`,
+          backgroundSize: "cover",
+          backgroundPosition: "center 35%",
+          display: "flex",
+          alignItems: "center",
+        }}
+      >
+        <Box sx={{ px: { xs: 2, sm: 4 }, color: "#fff" }}>
+          <Typography variant="h5" fontWeight={800} sx={{ textShadow: "0 2px 8px rgba(0,0,0,.45)" }}>
+            {profileName}，今天也要加油哦！
+          </Typography>
+          <Typography variant="body2" sx={{ mt: 0.5, opacity: 0.95, textShadow: "0 1px 6px rgba(0,0,0,.45)" }}>
+            拍照录入错题 → 找错因 → 变式训练 → 艾宾浩斯复习闭环
+          </Typography>
+        </Box>
+      </Box>
+
       <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: 2 }}>
         <Typography variant="h5" fontWeight={700}>
           今日面板
