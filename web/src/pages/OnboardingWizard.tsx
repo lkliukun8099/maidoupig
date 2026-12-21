@@ -71,8 +71,14 @@ export default function OnboardingWizard(): React.JSX.Element {
       });
       notify({ severity: "success", message: "初始化完成，欢迎使用麦兜错题本！" });
       await bootstrap(); // 重新拉取健康态 + profiles，进入主 Shell
-    } catch {
-      /* client 已弹错 */
+    } catch (e) {
+      // 竞态友好处理：服务端已完成初始化（如他端已提交过）→ 视为成功直接进入
+      const msg = e instanceof Error ? e.message : String(e);
+      if (msg.includes("1001") || msg.includes("初始化向导已完成")) {
+        notify({ severity: "success", message: "初始化已完成，欢迎回来！" });
+        await bootstrap();
+      }
+      /* 其余错误 client 已弹错 */
     } finally {
       setBusy(false);
     }
