@@ -178,6 +178,12 @@ export default function App(): React.JSX.Element {
   // 启动时拉取健康状态，决定进入向导还是主 Shell（架构 §6.1 守卫）
   useEffect(() => {
     void bootstrap();
+    // 微信等内嵌 webview 常驻内存不触发重挂载：页面重新可见时自愈刷新守卫状态
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void bootstrap();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, [bootstrap]);
 
   return (
