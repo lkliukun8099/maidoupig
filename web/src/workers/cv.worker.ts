@@ -35,19 +35,42 @@ interface WorkerRequest {
 // ---- OpenCV 初始化（兼容 Promise / onRuntimeInitialized 两种导出形态）----
 let cvReady: Promise<any> | null = null;
 
+/** WASM 加载/编译在弱网（微信安卓 WebView）可能卡死，必须有上限 */
+const CV_INIT_TIMEOUT_MS = 15_000;
+
 function getCv(): Promise<any> {
   if (!cvReady) {
-    cvReady = new Promise((resolve) => {
-      const mod: any = cvModule as any;
-      if (mod && typeof mod.then === "function") {
-        mod.then((cv: any) => resolve(cv));
-      } else if (mod && mod.Mat) {
-        resolve(mod);
-      } else if (mod) {
-        mod.onRuntimeInitialized = () => resolve(mod);
-      } else {
-        throw new Error("OpenCV 模块加载失败");
+    cvReady = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error("OpenCV 引擎初始化超时（WASM 加载失败或网络过慢）"));
+      }, CV_INIT_TIMEOUT_MS);
+      const done = (cv: any) => {
+        clearTimeout(timer);
+        resolve(cv);
+      };
+      const fail = (err: unknown) => {
+        clearTimeout(timer);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      };
+      try {
+        const mod: any = cvModule as any;
+        if (mod && typeof mod.then === "function") {
+          // Promise 形态：WASM 编译失败会走到第二个回调
+          mod.then((cv: any) => done(cv), fail);
+        } else if (mod && mod.Mat) {
+          done(mod);
+        } else if (mod) {
+          mod.onRuntimeInitialized = () => done(mod);
+        } else {
+          throw new Error("OpenCV 模块加载失败");
+        }
+      } catch (err) {
+        fail(err);
       }
+    });
+    // 初始化失败后允许下次请求重试（如网络恢复）
+    cvReady.catch(() => {
+      cvReady = null;
     });
   }
   return cvReady;

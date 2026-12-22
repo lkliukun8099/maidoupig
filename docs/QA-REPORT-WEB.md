@@ -258,3 +258,62 @@
 - **新增/复跑测试：35/35 ✅；tsc 0 错误 ✅；后端 7 项实跑回归 ✅；vite 编译验证 ✅**
 - **源码级 Bug：0 → Send to NoOne**
 - 真机验证（BF-五）为剩余唯一风险敞口，重点为 HEIC 真样本与 webview 内存峰值
+
+---
+
+# BugFix 章节（BF2）：裁剪页无限转圈（callWorker 无超时）— QA 严过关独立回归
+
+> 验证人：QA 严过关（Edward）｜方式：代码审查推演 + 全量复跑 + 自写攻击式动态用例（不信任工程师自检）
+> 改动范围（git diff 确认）：仅 `web/src/components/ImageCropper.tsx`（+84/-21）、`web/src/workers/cv.worker.ts`（+43）、新增 2 个测试文件。文本录入链路（NewMistakePage submitText）零触碰，后端零改动。
+
+## BF2-一、代码审查推演（三条 reject 路径 + 降级路径）
+
+| 检查点 | 结论 | 依据 |
+|---|---|---|
+| timeout reject 是否清理定时器与监听 | ✅ 无泄漏 | `ImageCropper.tsx:68-73` 超时回调首句 `cleanup()`；cleanup 清 timer + 摘 message/error/messageerror 三个监听（45-50 行）。已用 fake timers 动态验证监听计数归零 |
+| error / messageerror reject 是否清理 | ✅ 无泄漏 | 58-67 行两回调均先 `cleanup()` 后 reject；error 回调 `preventDefault()` 阻止冒泡 |
+| 正常回包（ok/!ok）是否清理 | ✅ | 51-57 行 handler 匹配 id 后先 cleanup 再 settle；非本请求 id 直接 return 不清理（正确——并发调用互不干扰，已动态验证） |
+| 超时后迟到回包/迟到 error | ✅ 静默忽略 | 监听已摘除，迟到事件无处理器；已动态验证不抛异常、不二次 settle |
+| 降级后 points=整图四角，能否拖角点/框选/确认 | ✅ 无状态残留 | fallback 四点（0.05~0.95）满足 `points.length===4`，「透视校正」按钮解锁；handleMouseDown 命中半径 0.03 可抓住角点；矩形框选走同一 handleMouseUp→doCrop 链路 |
+| 降级路径再失败是否卡死 | ✅ 不卡死 | doCorrect/doCrop catch 均降级整图 `onConfirm` + finally `setProcessing(false)`，转圈必消失 |
+| notice 与 error 是否互斥干净 | ✅ 实践互斥 | error 仅由 img.onerror 设置（图片未加载，进不了后续流程）；notice 仅由 worker 失败路径设置。两状态独立渲染无冲突 |
+| cv.worker getCv 重试竞态 | ✅ 安全 | 重置 catch（72-74 行）在 promise 创建时同步注册，先于任何 await 者执行；消息循环语义下不会出现旧 promise 的 catch 误清新 promise |
+| doCrop 降级传「整图 + region」是否误伤下游 | ✅ 无害 | 下游 `NewMistakePage.tsx:189 handleConfirm` 只消费 `result.dataUrl`，完全忽略 `region` |
+
+## BF2-二、实跑复跑（QA 亲手执行，非转述工程师结果）
+
+| 命令 | 结果 |
+|---|---|
+| `npx tsc --noEmit` | ✅ 0 错误 |
+| `npx vitest run src/components/ImageCropper.callWorker.test.ts` | ✅ 5/5 通过 |
+| `npx vitest run src/components/ImageCropper.callWorker.qa.test.ts`（QA 自写攻击式用例，已入库） | ✅ 4/4 通过 |
+| `node --test tests/engines.test.js tests/image.test.js` | ✅ 35/35 通过 |
+| 本地 3000/5173 | 均未运行 → 按约定以后端单测级验证为准（35/35 已覆盖） |
+
+## BF2-三、QA 攻击式动态用例（新增 `ImageCropper.callWorker.qa.test.ts`，4 例）
+
+1. **fake timers 验证超时语义**：永不回包 worker，推进 4999ms 不 reject、第 5000ms 精确 reject，且三类监听全部归零
+2. **并发调用隔离**：同一 worker 上 A（100ms 超时）与 B（5000ms）并发，A 超时 reject 后 B 的 message 监听仍在（计数=1），B 正常 resolve
+3. **超时后迟到回包 + 迟到 error**：静默忽略，不抛异常、不二次 settle
+4. **ok=false 缺 error 字段**：reject 兜底文案「图像处理失败」
+
+## BF2-四、观察项（不路由，记录在案）
+
+| # | 项 | 说明 |
+|---|---|---|
+| O-BF2-1 | img.onload 内 canvas/ctx 为 null 时早退，`loading` 永真 | `ImageCropper.tsx:146,150`。理论上会无限转圈，但 canvas 无条件渲染且图片加载为异步，实践中不可达。**非本次修复引入**，建议后续在早退分支补 `setLoading(false)` |
+| O-BF2-2 | notice 设置后不自动清除 | detectEdges 降级提示在用户成功透视校正后仍残留显示；组件随 onConfirm 卸载，影响仅限提示文案滞留，UX 瑕疵非功能错误 |
+| O-BF2-3 | 25s 超时上限仍偏长 | 极端弱网下用户需等 25s 才见降级框。属设计取舍（WASM 冷启动确需余量），不构成 Bug |
+
+## BF2-五、真机复验建议（转用户执行）
+
+1. 安卓微信内拍照进裁剪页：正常网络应 2~5s 出四角框；断网/弱网应 ≤25s 出现整图默认框 + 「自动边缘检测不可用」提示，**橙色转圈必须消失**
+2. 降级框出现后：拖角点、矩形框选、「透视校正」、「使用原图」四操作均可完成上传
+3. OpenCV 加载失败恢复：弱网进裁剪页超时降级 → 恢复网络 → 重新拍照进入，应能重新走通边缘检测（getCv 重试路径）
+
+## BF2-六、本章结论
+
+- **复跑：tsc 0 错误 ✅；工程师用例 5/5 ✅；QA 攻击式用例 4/4 ✅；后端 35/35 ✅**
+- **审查推演 9 项检查点全部通过，未发现泄漏/状态残留/互斥污染**
+- **源码级 Bug：0 → Send to NoOne**
+- 剩余风险敞口仅真机复验（BF2-五）

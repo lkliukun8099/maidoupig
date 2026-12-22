@@ -23,23 +23,58 @@ interface Point {
 
 type CvAction = "detectEdges" | "perspectiveCorrect" | "cropRegion";
 
-/** 调用 cv worker 并等待结果 */
-function callWorker<T>(
+/** worker 调用默认超时（20s） */
+const WORKER_DEFAULT_TIMEOUT_MS = 20_000;
+/** 边缘检测首次触发 OpenCV WASM 加载，放宽到 25s */
+const DETECT_EDGES_TIMEOUT_MS = 25_000;
+
+/**
+ * 调用 cv worker 并等待结果。
+ * - 超时（默认 20s）reject，避免 WASM 加载卡住导致无限转圈；
+ * - 同时监听 worker 的 error / messageerror 事件并 reject。
+ */
+export function callWorker<T>(
   worker: Worker,
   action: CvAction,
   image: ImageData,
-  extra: Record<string, unknown> = {}
+  extra: Record<string, unknown> = {},
+  timeoutMs: number = WORKER_DEFAULT_TIMEOUT_MS
 ): Promise<T> {
   const id = Math.floor(Math.random() * 1e9);
   return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      worker.removeEventListener("message", handler);
+      worker.removeEventListener("error", onWorkerError);
+      worker.removeEventListener("messageerror", onMessageError);
+    };
     const handler = (e: MessageEvent) => {
       const msg = e.data;
       if (msg.id !== id) return;
-      worker.removeEventListener("message", handler);
+      cleanup();
       if (msg.ok) resolve(msg.payload as T);
       else reject(new Error(msg.error ?? "图像处理失败"));
     };
+    const onWorkerError = (e: Event) => {
+      // 阻止 worker 未捕获错误冒泡导致页面级报错
+      e.preventDefault?.();
+      cleanup();
+      reject(new Error("图像处理引擎运行出错（OpenCV 加载或执行失败）"));
+    };
+    const onMessageError = () => {
+      cleanup();
+      reject(new Error("图像处理引擎返回了无法解析的数据"));
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(
+        new Error(`图像处理超时（${Math.round(timeoutMs / 1000)} 秒），OpenCV 引擎可能加载失败`)
+      );
+    }, timeoutMs);
+
     worker.addEventListener("message", handler);
+    worker.addEventListener("error", onWorkerError);
+    worker.addEventListener("messageerror", onMessageError);
     worker.postMessage({ id, action, image, ...extra });
   });
 }
@@ -57,6 +92,8 @@ export default function ImageCropper({
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 温和提示（降级场景，不阻塞操作）
+  const [notice, setNotice] = useState<string | null>(null);
   const [points, setPoints] = useState<Point[]>([]);
   const [dragIdx, setDragIdx] = useState<number>(-1);
   // 手动矩形框选状态
@@ -115,12 +152,28 @@ export default function ImageCropper({
       const imageData = ctx.getImageData(0, 0, w, h);
       imageDataRef.current = imageData;
       try {
-        const result = await callWorker<{ points: Point[] }>(worker, "detectEdges", imageData);
+        const result = await callWorker<{ points: Point[] }>(
+          worker,
+          "detectEdges",
+          imageData,
+          {},
+          DETECT_EDGES_TIMEOUT_MS
+        );
         if (cancelled) return;
         setPoints(result.points);
         redraw(result.points);
-      } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : "边缘检测失败");
+      } catch {
+        // 边缘检测超时/失败：不阻塞用户，回退整图四角 + 温和提示，可手动框选
+        if (cancelled) return;
+        const fallback: Point[] = [
+          { x: 0.05, y: 0.05 },
+          { x: 0.95, y: 0.05 },
+          { x: 0.95, y: 0.95 },
+          { x: 0.05, y: 0.95 },
+        ];
+        setPoints(fallback);
+        redraw(fallback);
+        setNotice("自动边缘检测不可用，请拖动角点手动圈选");
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -212,8 +265,10 @@ export default function ImageCropper({
         region,
       });
       onConfirm({ dataUrl: imageDataToDataUrl(image), region });
-    } catch (e2) {
-      setError(e2 instanceof Error ? e2.message : "裁切失败");
+    } catch {
+      // 裁切失败：降级为整图提交，不卡死
+      setNotice("自动裁切失败，已为你使用整张图片");
+      onConfirm({ dataUrl: imageDataToDataUrl(imageData), region });
     } finally {
       setProcessing(false);
     }
@@ -233,8 +288,10 @@ export default function ImageCropper({
         { points }
       );
       onConfirm({ dataUrl: imageDataToDataUrl(image) });
-    } catch (e2) {
-      setError(e2 instanceof Error ? e2.message : "透视校正失败");
+    } catch {
+      // 透视校正失败：降级为整图提交，不卡死
+      setNotice("透视校正失败，已为你使用整张图片");
+      onConfirm({ dataUrl: imageDataToDataUrl(imageData) });
     } finally {
       setProcessing(false);
     }
@@ -275,6 +332,11 @@ export default function ImageCropper({
           </Box>
         )}
       </Box>
+      {notice && (
+        <Typography variant="body2" sx={{ mt: 1, color: "warning.main" }}>
+          {notice}
+        </Typography>
+      )}
       {error && (
         <Typography color="error" variant="body2" sx={{ mt: 1 }}>
           {error}
