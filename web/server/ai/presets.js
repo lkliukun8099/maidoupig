@@ -11,7 +11,8 @@ export const TEXT_PRESETS = [
 ];
 
 export const VISION_PRESETS = [
-  { id: "doubao-vision", name: "豆包视觉（火山方舟）", kind: "vision", baseUrl: "https://ark.cn-beijing.volces.com/api/v3", model: "doubao-seed-1-6-250615" },
+  // 提速优化①：OCR 默认走豆包极速多模态（flash），比思考型 seed-1-6 快数倍
+  { id: "doubao-vision", name: "豆包视觉（火山方舟）", kind: "vision", baseUrl: "https://ark.cn-beijing.volces.com/api/v3", model: "doubao-seed-1-6-flash-250828" },
   { id: "glm-4v", name: "GLM-4V（智谱）", kind: "vision", baseUrl: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4v-flash" },
   { id: "qwen-vl", name: "Qwen-VL（阿里百炼）", kind: "vision", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen-vl-max" },
 ];
@@ -30,6 +31,7 @@ export const DEFAULT_ROUTE_POLICIES = {
 /** 估算价格（元 / 1M tokens，粗估用于成本展示，非账单依据） */
 export const MODEL_PRICES = {
   "doubao-seed-1-6-250615": { in: 0.8, out: 8 },
+  "doubao-seed-1-6-flash-250828": { in: 0.15, out: 1.5 }, // 粗估：极速版单价量级
   "deepseek-chat": { in: 1, out: 2 },
   "glm-4-flash": { in: 0.1, out: 0.1 },
   "glm-4v-flash": { in: 0.5, out: 0.5 },

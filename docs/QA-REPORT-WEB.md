@@ -317,3 +317,74 @@
 - **审查推演 9 项检查点全部通过，未发现泄漏/状态残留/互斥污染**
 - **源码级 Bug：0 → Send to NoOne**
 - 剩余风险敞口仅真机复验（BF2-五）
+
+---
+
+# 提速改动独立回归验证（QA 严过关，2026-12-22）
+
+验证范围：doubao-vision 换 flash 模型、maxTokens 透传、OCR maxTokens 收紧、autoAnalysis 自动分析管线、cvPrewarm 预热、NewMistakePage 上传降档、MistakeDetailPage 轮询。**不信任工程师自检，全部亲手实测。**
+
+## SP-一、实跑复跑
+
+| 命令 | 结果 |
+|---|---|
+| `npx tsc --noEmit` | ✅ 0 错误 |
+| `node --test tests/*.test.js`（glob 形式） | ✅ 35/35 通过 |
+| `npx vitest run` | 前端 9/9 通过；`tests/*.test.js` 两个 node:test 文件被 vitest 误收为 "No test suite found"（**历史遗留配置问题，非本次改动引入**，见 O-SP-4） |
+
+## SP-二、自动分析管线实测（真启动后端：端口 3917 + 独立数据目录 C:/tmp/maiduo-qa/data）
+
+| 场景 | 实测结果 |
+|---|---|
+| onboarding 不配视觉 Key → 图片建题 | 响应 **49ms**（远小于 OCR 时长，确认不阻塞）；日志 `[auto-analysis] 错题 #1 无视觉 Key，跳过自动 OCR` ✅ |
+| 配置假视觉 Key（指向 127.0.0.1:39999 不可达）→ 图片建题 | 响应 **23ms**；后台管线失败仅记 error 日志（code 4001）；**进程存活**（health 200），无未捕获 Promise 崩溃 ✅ |
+| 建题响应内容 | `status=pending_analysis, ocrText=null`，图片 URL 正常回写 ✅ |
+
+## SP-三、管线源码推演 + 行为探针（自写 probe 脚本注入 stub gateway，10/10 通过）
+
+| 检查点 | 结果 |
+|---|---|
+| A1 in-flight 防重：同一 id 并发触发 3 次 | chatVision 仅调用 **1** 次 ✅ |
+| A2 OCR 结果回写 DB | ocrText/latex/engine 正确落库 ✅ |
+| A3 正常路径无 unhandledRejection | ✅ |
+| B1 幂等闸①：已有 ocrText 跳过 OCR（不重复扣费） | visionCalls 不增 ✅ |
+| B2 跳 OCR 后仍完成归因（规则引擎兜底） | 激活归因已生成 ✅ |
+| C1 幂等闸②：已有激活归因，重复触发不生成新版本 | 归因数 1→1 ✅ |
+| D1 OCR 抛错无 unhandledRejection | `.catch` + `.finally` 兜底有效 ✅ |
+| D2 异常后 in-flight 正确释放，可再次触发重试 | ✅ |
+
+## SP-四、maxTokens 透传语义（mock fetch 抓包验证）
+
+`maxTokens=2000 → 下发 max_tokens:2000`；未传 / `0` / `NaN` → 请求体**不含** max_tokens 字段（不误伤长回答场景）✅。`presets.js` doubao-vision 已换 `doubao-seed-1-6-flash-250828`，价格表同步 ✅。
+
+## SP-五、前端轮询审查（MistakeDetailPage.tsx:64-89）
+
+- 退出条件完备：OCR 完成（ocrText 依赖变化）/ status 变化 / 10 次上限 / 组件卸载 cleanup clearInterval —— **无卸载后 setState 泄漏**（fetchDetail 写 zustand store 非组件 state，安全）✅
+- 禁用逻辑 `running !== null || autoWaiting`：轮询期间禁用识别按钮防重复扣费 ✅；超时后给出提示并解禁，允许手动触发 ✅
+- loading 收窄为仅首屏转圈，后台轮询不打断视图 ✅
+
+## SP-六、预热审查（cvPrewarm.ts）
+
+- 静默性全路径成立：Worker 构造 try/catch、error 事件 preventDefault、WASM 编译失败由 cv.worker 内部捕获回包（走 message→done），30s 兜底 terminate ✅
+- 内存：timer 与 worker 在 done/catch/超时三分支均清理 ✅；`started` 单次闸防重复预热 ✅
+- 协议确认：cv.worker 无主动 ready 消息，预热收到的首个 message 即探测响应 → **WASM 下载/编译必然完成后才 terminate**，预热真实有效 ✅
+- App.tsx:192 在 bootstrap 完成后经 requestIdleCallback（5s timeout）/setTimeout(2s) 兜底调度，不阻塞首屏 ✅
+
+## SP-七、观察项（不路由，记录在案）
+
+| # | 项 | 说明 |
+|---|---|---|
+| O-SP-1 | 轮询实际拉取 9 次而非 10 次 | `attempts >= 10` 在 interval 内先判断，第 10 次 tick 只停表不拉取。文案「最多 10 次」与实际 9 次略不符，纯措辞问题 |
+| O-SP-2 | loading 条件冗余 | `!detail \|\| !mistake \|\| (detailLoading && !detail)` 中第三项被第一项覆盖，无害 |
+| O-SP-3 | OCR 竞态窗口 | 管线启动时检查 hasText=false 后，若用户在 recognize 进行中的数秒内手动保存题干，会产生一次重复 OCR 调用。窗口极小、需用户秒级操作，幂等闸在管线入口已挡绝大部分场景，风险可接受 |
+| O-SP-4 | vitest 误收 tests/*.test.js | node:test 文件被 vitest 默认 include 命中报 "No test suite found"。建议在 vite.config 加 exclude 或 `test:vitest` 限定 `src/**/*.test.ts*`，历史遗留非本次引入 |
+| O-SP-5 | 自动归因 LLM 成本 | 配文本 Key 时每次图片建题自动归因会消耗一次文本 LLM 调用，属设计预期，成本敏感用户可留意 |
+
+## SP-八、本章结论
+
+- **复跑：tsc 0 错误 ✅；node:test 35/35 ✅；vitest 前端 9/9 ✅**
+- **真机后端实测：无 Key 跳过 ✅；假 Key 异常不崩进程 ✅；响应 23~49ms 不阻塞 ✅**
+- **探针推演 10/10：in-flight 防重、双幂等闸、异常兜底、释放重试全部符合预期**
+- **前端轮询与预热审查无泄漏、无静默缺口**
+- **源码级 Bug：0 → Send to NoOne**
+

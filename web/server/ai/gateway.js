@@ -69,7 +69,7 @@ export class Gateway {
    * 统一对话入口。
    * @param {string} taskType attribution/variant_gen/variant_check/ask/ocr_vision
    * @param {{messages:Array, kind?:'text'|'vision', temperature?:number, timeoutMs?:number,
-   *          stream?:boolean, onDelta?:(d:string)=>void, overrideKey?:string}} req
+   *          maxTokens?:number, stream?:boolean, onDelta?:(d:string)=>void, overrideKey?:string}} req
    * @returns {Promise<{content:string, usage:{in:number,out:number}, model:string,
    *                    providerId:string, degraded:boolean, latencyMs:number}>}
    */
@@ -103,6 +103,7 @@ export class Gateway {
         messages: req.messages,
         temperature: req.temperature ?? 0.3,
         timeoutMs: req.timeoutMs ?? (kind === "vision" ? 45000 : 60000),
+        maxTokens: req.maxTokens, // 可选：输出 token 上限（OCR 等短输出场景收紧提速）
         signal: req.abortSignal, // 客户端断连信号透传（B4）
       };
       // 失败重试 1 次

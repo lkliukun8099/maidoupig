@@ -46,6 +46,8 @@ export default function MistakeDetailPage(): React.JSX.Element {
   const [correctAnswer, setCorrectAnswer] = useState("");
   const [running, setRunning] = useState<string | null>(null);
   const [ocrHint, setOcrHint] = useState<string | null>(null);
+  /** 提速优化③：等待服务端自动 OCR+归因 的轮询中 */
+  const [autoWaiting, setAutoWaiting] = useState(false);
 
   useEffect(() => {
     void fetchDetail(mistakeId);
@@ -55,6 +57,36 @@ export default function MistakeDetailPage(): React.JSX.Element {
   }, [mistakeId, fetchDetail, fetchTags, clearDrafts]);
 
   const mistake = detail?.mistake;
+
+  // 提速优化③：建题后服务端已异步触发 OCR+归因；若进入详情页时仍在
+  // pending_analysis 且无题干，则每 3s 轮询刷新（最多 10 次），
+  // 用户看到的是「识别自动进行中」而非手动点按钮。
+  useEffect(() => {
+    const waiting =
+      !!mistake &&
+      mistake.status === "pending_analysis" &&
+      !mistake.ocrText &&
+      Boolean(mistake.processedImageUrl ?? mistake.sourceImageUrl);
+    if (!waiting) {
+      setAutoWaiting(false);
+      return;
+    }
+    setAutoWaiting(true);
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      attempts += 1;
+      if (attempts >= 10) {
+        window.clearInterval(timer);
+        setAutoWaiting(false);
+        setOcrHint("自动识别耗时较长，可稍后刷新页面，或点击右上角「视觉识别」手动触发。");
+        return;
+      }
+      void fetchDetail(mistakeId);
+    }, 3000);
+    return () => window.clearInterval(timer);
+    // ocrText/status 变化即自然退出轮询；fetchDetail 本身不改变这些依赖
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mistake?.id, mistake?.status, mistake?.ocrText, mistakeId, fetchDetail]);
 
   useEffect(() => {
     setStudentAnswer(mistake?.studentAnswer ?? "");
@@ -66,7 +98,8 @@ export default function MistakeDetailPage(): React.JSX.Element {
     [detail]
   );
 
-  if (detailLoading || !mistake || !detail) {
+  // 仅首屏（detail 为空）才整页转圈；后台轮询刷新不打断当前视图
+  if (!detail || !mistake || (detailLoading && !detail)) {
     return (
       <Box sx={{ display: "flex", justifyContent: "center", mt: 8 }}>
         <CircularProgress />
@@ -171,11 +204,19 @@ export default function MistakeDetailPage(): React.JSX.Element {
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
               <Typography variant="subtitle2">题干（OCR / 手动）</Typography>
               {imageUrl && (
-                <Button size="small" disabled={running !== null} onClick={() => void runOcr()}>
+                <Button size="small" disabled={running !== null || autoWaiting} onClick={() => void runOcr()}>
                   {running === "ocr" ? "识别中…" : mistake.ocrText ? "重跑 OCR" : "视觉识别"}
                 </Button>
               )}
             </Stack>
+            {autoWaiting && (
+              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                <CircularProgress size={14} />
+                <Typography variant="caption" color="text.secondary">
+                  正在自动识别与分析中，完成后自动刷新…
+                </Typography>
+              </Stack>
+            )}
             {ocrHint && (
               <Alert severity="info" sx={{ mb: 1 }}>
                 {ocrHint}

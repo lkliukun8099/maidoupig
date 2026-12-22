@@ -31,7 +31,7 @@ export function isClientAbort(err, external) {
  * 单次对话（非流式）。
  * @returns {Promise<{content:string, usage:{in:number,out:number}, latencyMs:number}>}
  */
-export async function chatOnce({ baseUrl, apiKey, model, messages, temperature = 0.3, timeoutMs = 45000, signal }) {
+export async function chatOnce({ baseUrl, apiKey, model, messages, temperature = 0.3, timeoutMs = 45000, maxTokens = undefined, signal }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const started = Date.now();
@@ -39,7 +39,13 @@ export async function chatOnce({ baseUrl, apiKey, model, messages, temperature =
     const resp = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model, temperature, messages }),
+      body: JSON.stringify({
+        model,
+        temperature,
+        messages,
+        // 仅在显式收紧时下发（如 OCR JSON 输出 2000 tokens 足够），避免截断长回答
+        ...(Number.isFinite(maxTokens) && maxTokens > 0 ? { max_tokens: maxTokens } : {}),
+      }),
       signal: combineSignals(controller.signal, signal),
     });
     if (!resp.ok) throw new HttpError(resp.status, await resp.text().catch(() => ""));

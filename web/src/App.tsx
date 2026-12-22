@@ -31,6 +31,7 @@ import SettingsIcon from "@mui/icons-material/Settings";
 import { createAppTheme } from "./theme";
 import { useAppStore } from "./stores/appStore";
 import ProfileSwitcher from "./components/ProfileSwitcher";
+import { prewarmCvWorker } from "./utils/cvPrewarm";
 
 // 路由级懒加载（首屏只含框架 + HomePage，echarts/katex/opencv 动态分包）
 const HomePage = React.lazy(() => import("./pages/HomePage"));
@@ -185,6 +186,11 @@ export default function App(): React.JSX.Element {
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [bootstrap]);
+
+  // 提速优化②：bootstrap 完成后于空闲期预热 OpenCV WASM（下载/编译进缓存，失败静默）
+  useEffect(() => {
+    if (bootstrapped) prewarmCvWorker();
+  }, [bootstrapped]);
 
   return (
     <ThemeProvider theme={theme}>

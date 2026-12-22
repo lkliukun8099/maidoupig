@@ -19,6 +19,7 @@ import { tagsForMistake } from "../db/dao/tag.js";
 import { activeForMistake } from "../db/dao/attribution.js";
 import { updateAfterAttempt } from "../engines/mastery.js";
 import { schedule } from "../engines/review.js";
+import { triggerAutoAnalysis } from "../engines/autoAnalysis.js";
 import { judgeAnswer } from "../utils/judge.js";
 import { nowUtc } from "../db/index.js";
 
@@ -71,6 +72,8 @@ export default function mistakesRouter(ctx) {
       );
       void ctx.backup.maybeRunDaily();
       ok(res, getMistake(db, created.id));
+      // 提速优化③：响应已发出后异步触发 自动 OCR + 归因（幂等、失败仅记日志）
+      triggerAutoAnalysis(ctx, created.id);
     })
   );
 

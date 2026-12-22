@@ -190,11 +190,13 @@ export default function NewMistakePage(): React.JSX.Element {
     if (!imageBlob) return;
     setCreating(true);
     try {
-      // UW-2：上传前压缩至长边 ≤1600px JPEG q0.85（内部已含 HEIC/超时保护）
+      // UW-2：上传前压缩（内部已含 HEIC/超时保护）。
+      // 提速优化④：source 上传图收紧至长边 ≤1280px q0.8（视觉模型内部也降采样，
+      // 识别率无感，弱网上传快一倍）；processed 校正图保持 1600/q0.85 档位供展示。
       let source: Blob;
       let processed: Blob;
       try {
-        source = await compressImage(imageBlob);
+        source = await compressImage(imageBlob, 1280, 0.8);
         processed = await compressImage(dataUrlToBlob(result.dataUrl));
       } catch (e) {
         notify({

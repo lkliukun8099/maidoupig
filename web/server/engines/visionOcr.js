@@ -76,6 +76,7 @@ async function doRecognize(ctx, db, mistake, abs) {
     ],
     temperature: 0.1,
     timeoutMs: 45000,
+    maxTokens: 2000, // 提速优化①：OCR 输出为 {text,latex,confidence} JSON，2000 tokens 足够
     overrideKey: ctx.overrideKey,
   });
 
